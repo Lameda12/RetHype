@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RetHype — Retail Hype Fader</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:      #0a0a0a;
+      --surface: #141414;
+      --border:  #2a2a2a;
+      --amber:   #f5a623;
+      --red:     #e53e3e;
+      --green:   #38a169;
+      --yellow:  #ecc94b;
+      --text:    #e2e8f0;
+      --muted:   #718096;
+      --font:    'Courier New', Courier, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
+
+    .nav {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 20px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .nav-title { color: var(--amber); font-size: 16px; font-weight: bold; letter-spacing: 2px; }
+    .nav-sub   { color: var(--muted); font-size: 11px; }
+
+    #banner {
+      padding: 12px 20px; font-size: 14px; font-weight: bold;
+      border-bottom: 1px solid var(--border); min-height: 42px;
+      display: flex; align-items: center; gap: 16px;
+    }
+    .banner-fade { background: rgba(229,62,62,0.15);  color: var(--red); }
+    .banner-buy  { background: rgba(56,161,105,0.15); color: var(--green); }
+    .banner-none { background: rgba(236,201,75,0.1);  color: var(--yellow); }
+
+    .main { display: grid; grid-template-columns: 1fr 340px; height: calc(100vh - 90px); }
+    .left  { overflow-y: auto; border-right: 1px solid var(--border); }
+    .right { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+
+    table { width: 100%; border-collapse: collapse; }
+    thead { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+    th {
+      padding: 10px 12px; text-align: left; color: var(--amber);
+      font-size: 11px; letter-spacing: 1px; border-bottom: 1px solid var(--border);
+    }
+    td { padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+    tr:hover td { background: rgba(255,255,255,0.03); }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 3px;
+      font-size: 11px; font-weight: bold; letter-spacing: 1px;
+    }
+    .badge-FADE    { background: rgba(229,62,62,0.2);  color: var(--red);    border: 1px solid var(--red); }
+    .badge-DIP_BUY { background: rgba(56,161,105,0.2); color: var(--green);  border: 1px solid var(--green); }
+    .badge-NO_EDGE { background: rgba(236,201,75,0.1); color: var(--yellow); border: 1px solid var(--yellow); }
+
+    .score-bar { display: flex; align-items: center; gap: 8px; }
+    .bar-bg    { flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+    .bar-fill  { height: 100%; border-radius: 3px; transition: width 0.3s; }
+
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 14px; }
+    .panel-title { color: var(--amber); font-size: 11px; letter-spacing: 1px; margin-bottom: 12px; text-transform: uppercase; }
+
+    .toggle-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .toggle { position: relative; width: 36px; height: 20px; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: var(--border); border-radius: 20px; transition: 0.3s;
+    }
+    .slider:before {
+      content: ''; position: absolute;
+      height: 14px; width: 14px; left: 3px; bottom: 3px;
+      background: white; border-radius: 50%; transition: 0.3s;
+    }
+    input:checked + .slider { background: var(--amber); }
+    input:checked + .slider:before { transform: translateX(16px); }
+
+    .fade-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .fade-row:last-child { border-bottom: none; }
+    .correct   { color: var(--green); }
+    .incorrect { color: var(--red); }
+    .pending   { color: var(--muted); }
+
+    .loading { color: var(--muted); text-align: center; padding: 40px; }
+    .error   { color: var(--red); padding: 20px; }
+
+    .btn {
+      background: var(--amber); color: #000; border: none;
+      padding: 6px 14px; border-radius: 3px; cursor: pointer;
+      font-family: var(--font); font-size: 12px; font-weight: bold;
+    }
+    .btn:hover    { opacity: 0.85; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+<div class="nav">
+  <div>
+    <div class="nav-title">RETHYPE // RETAIL HYPE FADER</div>
+    <div class="nav-sub">Contrarian signals from WSB crowd behavior</div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;">
+    <span id="last-updated" style="color:var(--muted);font-size:11px;"></span>
+    <button class="btn" id="refresh-btn" onclick="loadData()">↻ REFRESH</button>
+  </div>
+</div>
+
+<div id="banner" class="banner-none">
+  <span id="banner-text">⏳ Loading signals...</span>
+</div>
+
+<div class="main">
+  <div class="left">
+    <div id="table-container" class="loading">Fetching ApeWisdom + Finnhub data...</div>
+  </div>
+  <div class="right">
+    <div class="panel">
+      <div class="panel-title">HYPE SCORE TRACKER — TOP 5</div>
+      <div class="toggle-row">
+        <label class="toggle">
+          <input type="checkbox" id="ws-toggle" onchange="toggleWallStreet()" />
+          <span class="slider"></span>
+        </label>
+        <span style="font-size:11px;color:var(--muted);">WALL STREET MODE (SPY overlay)</span>
+      </div>
+      <canvas id="hype-chart" height="220"></canvas>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">LAST 3 FADE SIGNALS</div>
+      <div id="fade-history"><div style="color:var(--muted);font-size:12px;">Loading history...</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">5-DAY BACKTEST</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <input id="bt-symbol" type="text" placeholder="GME" style="
+          background:var(--bg); border:1px solid var(--border);
+          color:var(--text); padding:5px 8px; font-family:var(--font);
+          font-size:12px; border-radius:3px; width:80px; text-transform:uppercase;
+        " />
+        <button class="btn" onclick="runBacktest()">RUN</button>
+      </div>
+      <div id="bt-result" style="font-size:12px;color:var(--muted);">Enter ticker and run.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+let chartInstance = null;
+let previousScores = {};
+let wsMode = false;
+let spyReturn = null;
+
+async function loadData() {
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = true;
+  btn.textContent = '⏳ LOADING...';
+  try {
+    const res = await fetch('/api/hype');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    renderBanner(data.tickers);
+    renderTable(data.tickers);
+    renderChart(data.tickers.slice(0, 5));
+    renderFadeHistory(data.fade_history);
+    document.getElementById('last-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString();
+    data.tickers.forEach(t => { previousScores[t.ticker] = t.hype_score; });
+    if (wsMode) await loadSpyReturn();
+  } catch (err) {
+    document.getElementById('table-container').innerHTML = `<div class="error">Error: ${err.message}</div>`;
+  }
+  btn.disabled = false;
+  btn.textContent = '↻ REFRESH';
+}
+
+function renderBanner(tickers) {
+  const fades = tickers.filter(t => t.signal === 'FADE');
+  const buys  = tickers.filter(t => t.signal === 'DIP_BUY');
+  const banner = document.getElementById('banner');
+  const text   = document.getElementById('banner-text');
+  if (fades.length > 0) {
+    const top = fades.sort((a, b) => b.hype_score - a.hype_score)[0];
+    banner.className = 'banner-fade';
+    text.textContent = `🔴 LIVE FADE: ${top.ticker} (Hype Score ${top.hype_score}) — Contrarian SELL signal`;
+  } else if (buys.length > 0) {
+    const top = buys.sort((a, b) => a.hype_score - b.hype_score)[0];
+    banner.className = 'banner-buy';
+    text.textContent = `🟢 DIP BUY: ${top.ticker} (Hype Score ${top.hype_score}) — Contrarian BUY signal`;
+  } else {
+    banner.className = 'banner-none';
+    text.textContent = `🟡 NO EXTREME SIGNALS — Market sentiment within normal range`;
+  }
+}
+
+function renderTable(tickers) {
+  const rows = tickers.map(t => {
+    const barColor = t.hype_score > 85 ? 'var(--red)' : t.hype_score < 15 ? 'var(--green)' : 'var(--amber)';
+    const prev = previousScores[t.ticker];
+    const delta = prev != null ? (t.hype_score - prev).toFixed(1) : null;
+    const deltaStr = delta != null
+      ? ` <span style="color:${delta > 0 ? 'var(--red)' : 'var(--green)'};font-size:10px;">${delta > 0 ? '▲' : '▼'}${Math.abs(delta)}</span>`
+      : '';
+    return `<tr>
+      <td style="color:var(--muted);">${t.rank}</td>
+      <td style="color:var(--amber);font-weight:bold;">${t.ticker}</td>
+      <td><div class="score-bar"><div class="bar-bg"><div class="bar-fill" style="width:${t.hype_score}%;background:${barColor};"></div></div><span>${t.hype_score}${deltaStr}</span></div></td>
+      <td>${t.ape_mentions.toLocaleString()}</td>
+      <td>${(t.mention_ratio * 100).toFixed(0)}%</td>
+      <td><span class="badge badge-${t.signal}">${t.signal.replace('_', ' ')}</span></td>
+      <td>${t.price > 0 ? '$' + t.price.toFixed(2) : '—'}</td>
+      <td><button class="btn" style="padding:2px 8px;font-size:10px;" onclick="runBacktestFor('${t.ticker}')">▶</button></td>
+    </tr>`;
+  }).join('');
+  document.getElementById('table-container').innerHTML = `
+    <table>
+      <thead><tr><th>#</th><th>TICKER</th><th>HYPE SCORE</th><th>MENTIONS</th><th>POS RATIO</th><th>SIGNAL</th><th>PRICE</th><th>BACKTEST</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function renderChart(top5) {
+  const ctx = document.getElementById('hype-chart').getContext('2d');
+  const labels = top5.map(t => t.ticker);
+  const scores = top5.map(t => t.hype_score);
+  const colors = scores.map(s => s > 85 ? 'rgba(229,62,62,0.8)' : s < 15 ? 'rgba(56,161,105,0.8)' : 'rgba(245,166,35,0.8)');
+  const datasets = [{ label: 'Hype Score', data: scores, backgroundColor: colors, borderColor: colors, borderWidth: 1 }];
+  if (wsMode && spyReturn !== null) {
+    datasets.push({
+      label: 'SPY Day % (×10)', data: Array(top5.length).fill(spyReturn * 10),
+      type: 'line', borderColor: '#63b3ed', backgroundColor: 'transparent',
+      borderDash: [4, 4], pointRadius: 0, borderWidth: 2,
+    });
+  }
+  if (chartInstance) chartInstance.destroy();
+  chartInstance = new Chart(ctx, {
+    type: 'bar', data: { labels, datasets },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#e2e8f0', font: { family: 'Courier New', size: 11 } } } },
+      scales: {
+        x: { ticks: { color: '#e2e8f0' }, grid: { color: '#2a2a2a' } },
+        y: { min: 0, max: 100, ticks: { color: '#e2e8f0' }, grid: { color: '#2a2a2a' } },
+      },
+    },
+  });
+}
+
+function toggleWallStreet() {
+  wsMode = document.getElementById('ws-toggle').checked;
+  fetch('/api/backtest?symbol=SPY').then(r => r.json()).then(d => {
+    if (d.forward_return_pct != null) spyReturn = d.forward_return_pct / 5;
+    const rows = document.querySelectorAll('tbody tr');
+    const tickers = [...rows].slice(0, 5).map(r => ({
+      ticker: r.cells[1].textContent,
+      hype_score: parseFloat(r.cells[2].querySelector('span').textContent),
+    }));
+    renderChart(tickers);
+  });
+}
+
+async function loadSpyReturn() {
+  try {
+    const res = await fetch('/api/backtest?symbol=SPY');
+    const d = await res.json();
+    if (d.forward_return_pct != null) spyReturn = d.forward_return_pct / 5;
+  } catch (_) { spyReturn = null; }
+}
+
+function renderFadeHistory(history) {
+  const el = document.getElementById('fade-history');
+  if (!history || history.length === 0) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:12px;">No fade signals yet.</div>';
+    return;
+  }
+  el.innerHTML = history.map(row => {
+    let outcome = '⏳ Pending 5d', cls = 'pending';
+    if (row.price_5d_later && row.price_at_signal) {
+      const ret = ((row.price_5d_later - row.price_at_signal) / row.price_at_signal * 100).toFixed(1);
+      if (row.price_5d_later < row.price_at_signal) { cls = 'correct';   outcome = `✓ -${Math.abs(ret)}% (CORRECT)`; }
+      else                                           { cls = 'incorrect'; outcome = `✗ +${ret}% (WRONG)`; }
+    }
+    return `<div class="fade-row">
+      <div><div style="font-weight:bold;color:var(--red);">${row.ticker}</div>
+           <div style="color:var(--muted);font-size:11px;">${row.date} · Score ${row.hype_score}</div></div>
+      <div class="${cls}">${outcome}</div>
+    </div>`;
+  }).join('');
+}
+
+function runBacktest() {
+  runBacktestFor(document.getElementById('bt-symbol').value.trim().toUpperCase());
+}
+
+function runBacktestFor(symbol) {
+  document.getElementById('bt-symbol').value = symbol;
+  document.getElementById('bt-result').textContent = 'Loading...';
+  fetch(`/api/backtest?symbol=${symbol}`)
+    .then(r => r.json())
+    .then(d => {
+      if (d.error) { document.getElementById('bt-result').innerHTML = `<span style="color:var(--red);">${d.error}</span>`; return; }
+      const closes = d.closes.map(c => '$' + c.toFixed(2)).join(' → ');
+      const ret = d.forward_return_pct;
+      const color = ret === null ? 'var(--muted)' : ret < 0 ? 'var(--green)' : 'var(--red)';
+      const verdict = ret === null ? 'N/A' : ret < 0 ? `${ret.toFixed(1)}% ✓ FADE CONFIRMED` : `+${ret.toFixed(1)}% ✗ FADE WRONG`;
+      document.getElementById('bt-result').innerHTML = `
+        <div style="margin-bottom:6px;color:var(--amber);">${symbol} — 5-Day Window</div>
+        <div style="color:var(--muted);margin-bottom:8px;word-break:break-all;">${closes}</div>
+        <div style="color:${color};font-weight:bold;">${verdict}</div>`;
+    })
+    .catch(err => { document.getElementById('bt-result').innerHTML = `<span style="color:var(--red);">Error: ${err.message}</span>`; });
+}
+
+loadData();
+</script>
+</body>
+</html>
